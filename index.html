@@ -51,15 +51,15 @@ ul{margin:6px 0 0;padding-left:18px}li{margin:3px 0}
 <script>
 /* ===== CONFIG: edit this block ===== */
 const CONFIG={
- MODE:'demo',        // 'demo' = simulated data, 'live' = real data
- PROXY_URL:'',       // RECOMMENDED: your Worker URL (it adds the Twelve Data key). Leave '' to call Twelve Data directly
- API_KEY:'',         // Twelve Data key. Only used when PROXY_URL is empty. Visible to anyone who opens the page
- FEED:'poll',        // 'poll' = REST price polling (works with proxy), 'ws' = WebSocket stream (needs API_KEY and a streaming plan)
+ MODE:'live',
+ PROXY_URL:'https://chart.apps-uworld.workers.dev',
+ API_KEY:'',
+ FEED:'poll',
  WS_URL:'wss://ws.twelvedata.com/v1/quotes/price',
- POLL_MS:5000,       // price polling interval. Free plans: use 60000
- REQ_GAP_MS:1000,    // gap between candle downloads. Free plans: use 8000
- NEWS_URL:'',        // proxy that returns Finnhub-style news JSON (called with ?category=forex)
- FINNHUB_KEY:'',     // or a Finnhub key for direct calls (visible in the page)
+ POLL_MS:60000,
+ REQ_GAP_MS:8000,
+ NEWS_URL:'https://chart.apps-uworld.workers.dev/news',
+ FINNHUB_KEY:'',
  NEWS_POLL_MS:60000
 };
 const S=[{id:'EURUSD',n:'EUR/USD',b:'EUR',q:'USD',p:1.085,d:5,v:.00035},{id:'GBPUSD',n:'GBP/USD',b:'GBP',q:'USD',p:1.27,d:5,v:.0004},{id:'USDJPY',n:'USD/JPY',b:'USD',q:'JPY',p:151.2,d:3,v:.035},{id:'AUDUSD',n:'AUD/USD',b:'AUD',q:'USD',p:.655,d:5,v:.0003},{id:'USDCHF',n:'USD/CHF',b:'USD',q:'CHF',p:.88,d:5,v:.0003},{id:'XAUUSD',n:'Gold XAU/USD',b:'XAU',q:'USD',p:2650,d:2,v:1.3},{id:'XAGUSD',n:'Silver XAG/USD',b:'XAG',q:'USD',p:31,d:3,v:.035},{id:'XPTUSD',n:'Platinum XPT/USD',b:'XPT',q:'USD',p:960,d:2,v:.9}];
