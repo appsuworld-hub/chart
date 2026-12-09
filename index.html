@@ -49,7 +49,7 @@ ul{margin:6px 0 0;padding-left:18px}li{margin:3px 0}
 </div></div></main>
 <div class="foot">Demo mode uses simulated prices and sample headlines. Set <code>CONFIG.MODE</code> to <code>'live'</code> for real data. News sentiment is keyword-based and approximate. Educational tool, not financial advice. Always use stop-losses and risk only a small share of your capital per trade.</div>
 <script>
-
+/* ===== CONFIG: edit this block ===== */
 const CONFIG={
  MODE:'live',
  PROXY_URL:'https://polished-surf-f631.apps-uworld.workers.dev',
@@ -137,18 +137,24 @@ const LIVE=CONFIG.MODE=='live',BASE=CONFIG.PROXY_URL||'https://api.twelvedata.co
 const Q=[],pend=new Set();let ws,hb;
 function ensure(s,k,front){const key=s.id+k;if(data[s.id][k]||pend.has(key))return;pend.add(key);front?Q.unshift([s,k]):Q.push([s,k])}
 function want(){if(!LIVE)return;ensure(cur,tf,true);S.forEach(s=>ensure(s,tf))}
+async function jget(path){const r=await fetch(BASE+path+KEY),t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error('Bad reply from '+path.split('?')[0]+' (HTTP '+r.status+'): '+t.slice(0,60))}
+if(j&&j.message=='not found')throw new Error('Worker has no route for '+path.split('?')[0]+'. Redeploy the Worker code');return j}
 async function load(s,k){const iv={'1m':'1min','5m':'5min','15m':'15min','1H':'1h','4H':'4h'}[k];
-const j=await (await fetch(BASE+'/time_series?symbol='+encodeURIComponent(s.td)+'&interval='+iv+'&outputsize=180&timezone=UTC'+KEY)).json();
-if(j.status=='error')throw new Error(j.message);
+const j=await jget('/time_series?symbol='+encodeURIComponent(s.td)+'&interval='+iv+'&outputsize=180&timezone=UTC');
+if(j.status=='error'||!j.values)throw new Error((j.message||'No data')+' ['+s.td+' '+k+']');
 const arr=j.values.reverse().map(v=>({t:Date.parse(v.datetime.replace(' ','T')+'Z'),o:+v.open,h:+v.high,l:+v.low,c:+v.close}));
 data[s.id][k]=arr;pend.delete(s.id+k);
 if(!priced[s.id]){live[s.id]=arr[arr.length-1].c;priced[s.id]=true}
 if(!open0[s.id]){const t24=Date.now()-864e5;open0[s.id]=(arr.find(x=>x.t>=t24)||arr[0]).o}}
-async function pump(){const j=Q.shift();if(j){const[s,k]=j;try{await load(s,k)}catch(e){status('Data error: '+e.message,0);setTimeout(()=>{pend.delete(s.id+k);ensure(s,k)},15000)}}setTimeout(pump,CONFIG.REQ_GAP_MS)}
+let lastPoll=0;const tries={};
+async function pump(){const j=Q.shift();if(j){const[s,k]=j,key=s.id+k;try{await load(s,k)}catch(e){status('Data error: '+e.message,0);pend.delete(key);tries[key]=(tries[key]||0)+1;if(tries[key]<4)setTimeout(()=>ensure(s,k),15000)}}
+else if(CONFIG.FEED!='ws'&&Date.now()-lastPoll>=CONFIG.POLL_MS){lastPoll=Date.now();await poll()}
+setTimeout(pump,CONFIG.REQ_GAP_MS)}
 function onPrice(s,p){live[s.id]=p;priced[s.id]=true;const b=Date.now();for(const k in data[s.id]){const a=data[s.id][k],c=a[a.length-1],bk=Math.floor(b/(TF[k]*6e4))*6e4;
 if(bk>c.t){a.push({t:bk,o:c.c,h:Math.max(c.c,p),l:Math.min(c.c,p),c:p});a.shift()}else{c.c=p;c.h=Math.max(c.h,p);c.l=Math.min(c.l,p)}}}
-async function poll(){try{const j=await (await fetch(BASE+'/price?symbol='+S.map(s=>encodeURIComponent(s.td)).join(',')+KEY)).json();
-if(j.status=='error')throw new Error(j.message);S.forEach(s=>{const p=j[s.td]&&j[s.td].price;if(p)onPrice(s,+p)});status('Live · polling every '+CONFIG.POLL_MS/1000+'s',1)}catch(e){status('Price error: '+e.message,0)}}
+async function poll(){try{const j=await jget('/price?symbol='+S.map(s=>encodeURIComponent(s.td)).join(','));
+if(j.status=='error')throw new Error(j.message);let n=0,bad=[];S.forEach(s=>{const o=j[s.td],p=o&&o.price;if(p){onPrice(s,+p);n++}else bad.push(s.td+': '+((o&&o.message)||'no price'))});
+if(!n)throw new Error(bad[0]||'no prices returned');status('Live · polling every '+CONFIG.POLL_MS/1000+'s'+(bad.length?' · skipped '+bad.length+' ('+bad[0].slice(0,50)+')':''),1)}catch(e){status('Price error: '+e.message,0)}}
 function connectWS(){ws=new WebSocket(CONFIG.WS_URL+(CONFIG.API_KEY?'?apikey='+CONFIG.API_KEY:''));
 ws.onopen=()=>{ws.send(JSON.stringify({action:'subscribe',params:{symbols:S.map(s=>s.td).join(',')}}));status('Live · streaming',1);hb=setInterval(()=>ws.readyState==1&&ws.send(JSON.stringify({action:'heartbeat'})),10000)};
 ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.event=='price'){const s=S.find(x=>x.td==m.symbol);if(s)onPrice(s,+m.price)}else if(m.event=='subscribe-status'&&m.fails&&m.fails.length)status('Not on your plan: '+m.fails.map(f=>f.symbol).join(', '),0)};
@@ -158,17 +164,17 @@ const CCY_KW={USD:'dollar|fed|federal reserve|treasury|powell|payrolls?|greenbac
 const CCY_RX={};for(const c in CCY_KW)CCY_RX[c]=new RegExp('\\b('+CCY_KW[c]+')\\b','i');
 const POS=['hawkish','hike','beats','surge','rises','jumps','strong','rally','higher','hot','tightening','gains','climbs','buying','record high'],NEG=['dovish','cut','misses','slump','falls','drops','weak','slides','lower','cooling','easing','losses','recession','selling','pressure'];
 const seen=new Set();
-async function pullNews(){if(!CONFIG.NEWS_URL&&!CONFIG.FINNHUB_KEY){$('nst').textContent='News: add a Finnhub key';return}let ok=0;
+async function pullNews(){if(!CONFIG.NEWS_URL&&!CONFIG.FINNHUB_KEY){$('nst').textContent='News: add a Finnhub key';return}let ok=0,why='';
 for(const cat of['forex','general']){try{const u=CONFIG.NEWS_URL?CONFIG.NEWS_URL+'?category='+cat:'https://finnhub.io/api/v1/news?category='+cat+'&token='+CONFIG.FINNHUB_KEY;
-const j=await (await fetch(u)).json();if(!Array.isArray(j))throw 0;ok=1;
+const j=await (await fetch(u)).json();if(!Array.isArray(j)){why=j.message||'bad reply';throw 0}ok=1;
 j.slice(0,50).forEach(a=>{const h=a.headline||'',id=a.id||h;if(!h||seen.has(id))return;seen.add(id);const lc=h.toLowerCase();let p=0,n=0;POS.forEach(w=>{if(lc.includes(w))p++});NEG.forEach(w=>{if(lc.includes(w))n++});
 const sc=Math.max(-1,Math.min(1,(p-n)*.5));if(!sc)return;let best=null,bi=1e9;for(const c in CCY_RX){const i=h.search(CCY_RX[c]);if(i>=0&&i<bi){bi=i;best=c}}
-if(best)news.push([h,best,sc,new Date((a.datetime||Date.now()/1e3)*1e3)])})}catch(e){}}
-news.sort((x,y)=>y[3]-x[3]);news=news.slice(0,80);$('nst').textContent=ok?'Live news':'News feed unavailable'}
+if(best)news.push([h,best,sc,new Date((a.datetime||Date.now()/1e3)*1e3)])})}catch(e){why=why||(e&&e.message)||'fetch failed'}}
+news.sort((x,y)=>y[3]-x[3]);news=news.slice(0,80);$('nst').textContent=ok?'Live news':'News error: '+(why||'unavailable').slice(0,60)}
 /* startup */
 if(!LIVE){status('Demo · simulated prices',1);setInterval(()=>{tick();draw()},1000);setInterval(pushNews,12000)}
 else{if(!CONFIG.PROXY_URL&&!CONFIG.API_KEY)status('Add PROXY_URL or API_KEY in CONFIG',0);
-else{status('Live · connecting…',0);want();pump();CONFIG.FEED=='ws'?connectWS():(poll(),setInterval(poll,CONFIG.POLL_MS))}
+else{status('Live · connecting…',0);want();pump();if(CONFIG.FEED=='ws')connectWS()}
 setInterval(draw,1000);pullNews();setInterval(pullNews,CONFIG.NEWS_POLL_MS)}
 addEventListener('resize',draw);draw();
 </script></body></html>
